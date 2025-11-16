@@ -1,0 +1,100 @@
+--// UI references
+local gui = script.Parent
+local frame = gui:WaitForChild("Frame")
+local openBtn = gui:WaitForChild("OpenButton")
+local closeBtn = frame:WaitForChild("CloseButton")
+local autoRaceBtn = frame:WaitForChild("AutoRaceButton")
+local autoDriveBtn = frame:WaitForChild("AutoDriveButton")
+
+frame.Visible = false
+
+openBtn.MouseButton1Click:Connect(function()
+	frame.Visible = true
+end)
+
+closeBtn.MouseButton1Click:Connect(function()
+	frame.Visible = false
+end)
+
+---------------------------------------------------------------------
+-- AUTO RACE
+---------------------------------------------------------------------
+autoRaceBtn.MouseButton1Click:Connect(function()
+	local player = game.Players.LocalPlayer
+	local char = player.Character
+	if not char then return end
+	
+	local car = char:FindFirstChildWhichIsA("VehicleSeat", true)
+	if not car then
+		warn("Player is not in a car!")
+		return
+	end
+	
+	local raceStart = workspace:FindFirstChild("SeasonRaceStart")
+	if not raceStart then
+		warn("SeasonRaceStart part not found!")
+		return
+	end
+	
+	-- teleport car and player
+	local model = car:FindFirstAncestorWhichIsA("Model")
+	if model then
+		model:MoveTo(raceStart.Position)
+	end
+	
+	wait(1)
+	
+	-- start auto drive
+	_G.AutoDrive = true
+end)
+
+---------------------------------------------------------------------
+-- AUTO DRIVE (raycast follow road)
+---------------------------------------------------------------------
+
+autoDriveBtn.MouseButton1Click:Connect(function()
+	_G.AutoDrive = not _G.AutoDrive
+end)
+
+game:GetService("RunService").Heartbeat:Connect(function()
+	if not _G.AutoDrive then return end
+	
+	local player = game.Players.LocalPlayer
+	local char = player.Character
+	if not char then return end
+	
+	local seat = char:FindFirstChildWhichIsA("VehicleSeat", true)
+	if not seat then return end
+	
+	-- forward raycast
+	local forward = seat.CFrame.LookVector
+	local origin = seat.Position
+	local raycastParams = RaycastParams.new()
+	raycastParams.FilterDescendantsInstances = {char}
+	raycastParams.FilterType = Enum.RaycastFilterType.Blacklist
+	
+	-- cast down to find road normal
+	local resultDown = workspace:Raycast(origin, Vector3.new(0, -10, 0), raycastParams)
+	if resultDown then
+		-- align car with ground
+		local normal = resultDown.Normal
+		local forwardXZ = Vector3.new(forward.X, 0, forward.Z).Unit
+		local right = forwardXZ:Cross(normal).Unit
+		local newForward = normal:Cross(right)
+		seat.CFrame = CFrame.fromMatrix(seat.Position, right, normal, newForward)
+	end
+	
+	-- cast forward to detect curves
+	local result = workspace:Raycast(origin, forward * 20, raycastParams)
+	if result then
+		-- turn slightly depending on road angle
+		local surfaceNormal = result.Normal
+		local turn = Vector3.new(surfaceNormal.X, 0, surfaceNormal.Z)
+		seat.SteerFloat = math.clamp(turn.X * 5, -1, 1)
+	else
+		seat.SteerFloat = 0
+	end
+	
+	-- accelerate
+	seat.ThrottleFloat = 1
+end)
